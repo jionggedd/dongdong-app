@@ -49,6 +49,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .row{display:flex;justify-content:space-between;align-items:center;padding:14px 14px 14px 18px;border-bottom:1px solid var(--line);position:relative;transition:background .15s}
 .row:last-child{border-bottom:none}
 .row[data-c]:active{background:var(--surface2)}
+.row .indicator{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:3px;height:56%;border-radius:2px;opacity:.8}
+.row .indicator.up{background:var(--up-grad)}
+.row .indicator.down{background:var(--down-grad)}
+.row .indicator.flat{background:var(--sub)}
 .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex-wrap:wrap}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;font-size:12px;padding:6px 13px;border-radius:20px;border:1px solid var(--line);background:var(--surface);color:var(--sub);white-space:nowrap;transition:.15s}
@@ -85,15 +89,10 @@ textarea{min-height:90px;font-size:12.5px;line-height:1.6}
 .star.on{color:var(--warn);filter:drop-shadow(0 0 4px rgba(255,176,32,.5))}
 .batch-box{display:none;margin-top:10px}
 .batch-box.open{display:block}
-/* 图表悬浮提示框 */
 #chartWrap{position:relative}
-#chartTooltip{
-  position:absolute;top:10px;left:10px;pointer-events:none;
-  background:rgba(16,20,28,.92);backdrop-filter:blur(8px);
-  border:1px solid rgba(255,255,255,.1);border-radius:8px;
-  padding:8px 10px;box-shadow:0 4px 12px rgba(0,0,0,.5);
-  opacity:0;transition:opacity .15s;z-index:10;
-}
+#chartTooltip{position:absolute;top:10px;left:10px;pointer-events:none;background:rgba(16,20,28,.92);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:8px 10px;box-shadow:0 4px 12px rgba(0,0,0,.5);opacity:0;transition:opacity .15s;z-index:10}
+.link-text{color:var(--accent);cursor:pointer;text-decoration:underline;text-decoration-color:transparent;transition:.2s}
+.link-text:hover{text-decoration-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -131,11 +130,20 @@ function toast(msg,type='info'){
 const StorageStatus={ok:true,checked:false};
 function checkStorage(){try{localStorage.setItem('__t__','1');localStorage.removeItem('__t__');StorageStatus.ok=true}catch(e){StorageStatus.ok=false}StorageStatus.checked=true;return StorageStatus.ok}
 
-/* ===== 数据源（扩展至1000天） ===== */
+/* ===== 数据源 ===== */
 const DataSource=(()=>{
   const cache=new Map();
   const NAMES={'600519':'示例·白酒','000001':'示例·银行','300750':'示例·电池','510300':'示例·沪深300ETF','110011':'示例·混合基金'};
   const name=c=>NAMES[c]||`示例${c}`;
+  
+  function findCode(input){
+    if(/^\d{6}$/.test(input)) return input;
+    for(const [code, n] of Object.entries(NAMES)){
+      if(n.includes(input)) return code;
+    }
+    return null;
+  }
+
   function bars(code,type){
     const key=type+':'+code;if(cache.has(key))return cache.get(key);
     const r=rng(hash(key)),N=1000,out=[];const d=new Date();d.setHours(0,0,0,0);const ds=[];
@@ -154,7 +162,26 @@ const DataSource=(()=>{
     }
     return{isFund:false,pe:+(8+r()*45).toFixed(2),pb:+(0.8+r()*6).toFixed(2),industry:['食品饮料','银行','电力设备','医药生物','电子'][Math.floor(r()*5)],turnover:+(0.4+r()*4).toFixed(2)};
   }
-  return{name,async candles(c,t){return bars(c,t)},async quote({code,type}){const b=bars(code,type),last=b[b.length-1],prev=b[b.length-2],ch=last.close-prev.close;
+  
+  function getStockNews(code, name){
+    const r=rng(hash(code+'news'));
+    const pool=[
+      `${name}发布公告，拟以自有资金回购股份，回购金额不低于2亿元。`,
+      `${name}发布业绩预告，预计上半年净利润同比增长45%至60%，超出市场预期。`,
+      `机构调研${name}，关注其最新产能扩张计划。`,
+      `${name}股东计划减持不超过总股本2%的股份，减持原因为自身资金需求。`,
+      `${name}中标某大型基础设施项目，合同金额约15.8亿元。`
+    ];
+    const idx1=Math.floor(r()*pool.length);
+    let idx2=Math.floor(r()*pool.length);
+    if(idx2===idx1) idx2=(idx1+1)%pool.length;
+    return [
+      { title: pool[idx1], date: today(), source: '系统推演' },
+      { title: pool[idx2], date: today(), source: '系统推演' }
+    ];
+  }
+
+  return{name,findCode,getStockNews,async candles(c,t){return bars(c,t)},async quote({code,type}){const b=bars(code,type),last=b[b.length-1],prev=b[b.length-2],ch=last.close-prev.close;
     return{code,type,name:name(code),price:last.close,prevClose:prev.close,change:ch,changePct:ch/prev.close,open:last.open,high:last.high,low:last.low,volume:last.volume,amount:last.volume*last.close,updatedAt:new Date().toLocaleTimeString('zh-CN',{hour12:false}),profile:profileOf(code,type)}}}
 })();
 
@@ -236,7 +263,7 @@ const LinkParser=(()=>{
 
 /* ===== 存储 ===== */
 const Store={
-  K:'stockbook.pro7',
+  K:'stockbook.pro8',
   d:{watch:[],trades:[],analysis:[],lastFactor:0,proxy:'https://r.jina.ai/{url}',fetchMode:'real',tracked:[],ui:{customDays:20,invest:10000,range:60,listFilter:'all',listSort:'default'},lastSave:null},
   load(){
     try{const r=localStorage.getItem(this.K);if(r){const parsed=JSON.parse(r);this.d={...this.d,...parsed};this.d.ui={customDays:20,invest:10000,range:60,listFilter:'all',listSort:'default',...(parsed.ui||{})}}}catch(e){}
@@ -283,24 +310,16 @@ function drawK(cv,bs,hoverIndex=-1){
   const line=(a,c)=>{x.strokeStyle=c;x.lineWidth=1.2;x.beginPath();let s=false;a.forEach((v,i)=>{if(v==null)return;s?x.lineTo(X(i),Y(v)):(x.moveTo(X(i),Y(v)),s=true)});x.stroke()};
   line(m5,cssv('--warn'));line(m20,cssv('--accent'));
 
-  // 画十字准星
   if(hoverIndex >= 0 && hoverIndex < bs.length){
     const b = bs[hoverIndex];
     const cx = X(hoverIndex);
     const cy = Y(b.close);
-    
     x.strokeStyle = 'rgba(255,255,255,.4)';
     x.setLineDash([4, 4]);
     x.lineWidth = 1;
-    
-    // 垂直线
     x.beginPath(); x.moveTo(cx, 0); x.lineTo(cx, H); x.stroke();
-    // 水平线
     x.beginPath(); x.moveTo(0, cy); x.lineTo(W, cy); x.stroke();
-    
     x.setLineDash([]);
-    
-    // 交点小圆点
     x.fillStyle = cssv('--accent');
     x.beginPath(); x.arc(cx, cy, 3.5, 0, Math.PI*2); x.fill();
   }
@@ -333,9 +352,11 @@ function parseBatch(text){
   const results=[];
   for(const line of lines){
     const parts=line.split(/[\s,，\t]+/).filter(Boolean);
-    if(parts.length<4){results.push({ok:false,line,error:'字段不足（需 代码 方向 价格 数量）'});continue}
-    const [code,sideRaw,priceRaw,qtyRaw,dateRaw,...noteParts]=parts;
-    if(!/^\d{6}$/.test(code)){results.push({ok:false,line,error:'代码需6位'});continue}
+    if(parts.length<4){results.push({ok:false,line,error:'字段不足（需 代码/名称 方向 价格 数量）'});continue}
+    const [inputCode,sideRaw,priceRaw,qtyRaw,dateRaw,...noteParts]=parts;
+    const code = DataSource.findCode(inputCode);
+    if(!code){results.push({ok:false,line,error:`未识别的代码或名称: ${inputCode}`});continue}
+    
     const side=/买|buy/i.test(sideRaw)?'buy':/卖|sell/i.test(sideRaw)?'sell':null;
     if(!side){results.push({ok:false,line,error:'方向需为买/卖'});continue}
     const price=parseFloat(priceRaw),qty=parseFloat(qtyRaw);
@@ -393,36 +414,61 @@ async function list(m,t){
     </div>
     <div class="card" style="padding:0;overflow:hidden">${rows.map(q=>`<div class="row" data-c="${q.code}" data-t="${q.type}" style="cursor:pointer">
       <span class="indicator ${cls(q.changePct)}"></span>
-      <div><div style="font-weight:600">${esc(q.name)}${isTracked(q.code,q.type)?' <span style="color:var(--warn);font-size:12px">★</span>':''}</div><div class="muted">${q.code} · ${q.type==='fund'?'基金':'股票'}</div></div>
-      <div style="text-align:right"><div class="mono ${cls(q.changePct)}" style="font-size:16px;font-weight:700">${fmt(q.price,q.type==='fund'?4:2)}</div><div class="mono ${cls(q.changePct)}" style="font-size:12px">${pctS(q.changePct)}</div></div>
+      <div style="flex:1;min-width:0;margin-left:8px;">
+        <div style="font-weight:600">${esc(q.name)}${isTracked(q.code,q.type)?' <span style="color:var(--warn);font-size:12px">★</span>':''}</div>
+        <div class="muted">${q.code} · ${q.type==='fund'?'基金':'股票'}</div>
+      </div>
+      <div style="text-align:right;flex-shrink:0;">
+        <div class="mono ${cls(q.changePct)}" style="font-size:16px;font-weight:700">${fmt(q.price,q.type==='fund'?4:2)}</div>
+        <div class="mono ${cls(q.changePct)}" style="font-size:12px">${pctS(q.changePct)}</div>
+      </div>
     </div>`).join('')||'<div class="empty">无匹配</div>'}</div>
-    <div style="padding:0 12px;display:flex;gap:8px"><input id="addC" inputmode="numeric" placeholder="6位代码" style="flex:2"><select id="addT" style="flex:1"><option value="stock">股票</option><option value="fund">基金</option></select><button class="btn primary" id="addB">添加</button></div>`;
+    <div style="padding:0 12px;display:flex;gap:8px"><input id="addC" placeholder="代码或名称" style="flex:2"><select id="addT" style="flex:1"><option value="stock">股票</option><option value="fund">基金</option></select><button class="btn primary" id="addB">添加</button></div>`;
 
   $$('.row[data-c]').forEach(e=>e.onclick=()=>go('detail',{code:e.dataset.c,type:e.dataset.t}));
   $('#filter').onchange=e=>{App.listFilter=e.target.value;saveUI();render()};
   $('#sort').onchange=e=>{App.listSort=e.target.value;saveUI();render()};
   let st;$('#search').oninput=e=>{clearTimeout(st);st=setTimeout(()=>{App.listQuery=e.target.value;render()},300)};
-  $('#addB').onclick=()=>{const c=$('#addC').value.trim();if(!/^\d{6}$/.test(c))return alert('6位');if(Store.d.watch.some(w=>w.code===c))return alert('已存在');Store.d.watch.push({code:c,type:$('#addT').value});Store.save();render()};
+  $('#addB').onclick=()=>{
+    const input=$('#addC').value.trim();
+    const code=DataSource.findCode(input);
+    if(!code)return alert('未识别该代码或名称（预设：示例白酒/600519等）');
+    if(Store.d.watch.some(w=>w.code===code))return alert('已存在');
+    Store.d.watch.push({code,type:$('#addT').value});Store.save();render();
+  };
 }
 
-/* ===== 详情（图表 + 交互） ===== */
+/* ===== 详情 ===== */
 async function detail(m,t){
   const{code,type}=App;const q=await DataSource.quote({code,type});const all=await DataSource.candles(code,type);if(t!==App.token)return;
   const bs=all.slice(-App.range),cl=all.map(b=>b.close),i=cl.length-1,m5=ma(cl,5,i),m20=ma(cl,20,i),m60=ma(cl,60,i),r=rsi(cl),mc=macd(cl),bb=boll(cl),isF=type==='fund',p=q.profile;
   const mddAll=mdd(cl),volAll=vola(cl);
   
+  const relatedNews = (Store.d.analysis||[]).filter(a => a.text && (a.text.includes(q.name) || a.text.includes(q.code)));
+  const sysNews = DataSource.getStockNews(code, q.name);
+
+  const newsHtml = relatedNews.length ? 
+    relatedNews.map(n => `
+      <div class="feed-card" style="margin:8px 0;background:var(--surface2);border-color:var(--line)">
+        <div class="feed-head"><span class="entity-tag" style="background:var(--up);color:#fff">解析库命中</span><span class="muted">${n.sentiment==='positive'?'偏正面':n.sentiment==='negative'?'偏负面':'中性'}</span></div>
+        <div style="font-size:12.5px;line-height:1.6">${esc((n.text||'').slice(0,100))}...</div>
+      </div>
+    `).join('') 
+    : 
+    sysNews.map(n => `
+      <div class="feed-card" style="margin:8px 0;background:var(--surface2);border-color:var(--line)">
+        <div class="feed-head"><span class="entity-tag" style="background:var(--surface);color:var(--sub)">系统推演</span><span class="muted">${n.date}</span></div>
+        <div style="font-size:12.5px;line-height:1.6">${esc(n.title)}</div>
+      </div>
+    `).join('');
+
   const fundBlock=isF?`
     <div class="sec">基金档案</div>
     <div class="grid g2" style="margin:0 12px">
       <div><div class="k">基金经理</div><div class="v">${esc(p.manager)}</div></div><div><div class="k">基金公司</div><div class="v" style="font-size:12px">${esc(p.company)}</div></div>
       <div><div class="k">基金规模</div><div class="v mono">${fmt(p.scale,2)} 亿</div></div><div><div class="k">管理费率</div><div class="v mono">${fmt(p.feeRate,2)}%</div></div>
       <div><div class="k">前十大集中度</div><div class="v mono">${fmt(p.concentration,2)}%</div></div><div><div class="k">成立以来收益</div><div class="v mono ${cls(p.inceptionReturn)}">${pctS(p.inceptionReturn)}</div></div>
-      <div><div class="k">跟踪指数</div><div class="v" style="font-size:12px">${esc(p.trackIndex)}</div></div><div><div class="k">跟踪误差</div><div class="v mono">${fmt(p.trackError,2)}%</div></div>
-    </div>
-    <div class="sec">前十大持仓</div>
-    <div class="card">${p.holdings.map(h=>`<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(h.name)}</span><span class="mono">${h.pct.toFixed(2)}%</span></div><div class="bar"><span style="width:${Math.min(100,h.pct*8)}%"></span></div></div>`).join('')}</div>
-    <div class="sec">行业分布</div>
-    <div class="card">${p.industries.map(([n,v])=>`<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(n)}</span><span class="mono">${v}%</span></div><div class="bar"><span style="width:${v}%"></span></div></div>`).join('')}</div>`:`
+    </div>`:`
     <div class="sec">估值与分类</div>
     <div class="grid g3" style="margin:0 12px"><div><div class="k">市盈率 PE</div><div class="v mono">${fmt(p.pe,2)}</div></div><div><div class="k">市净率 PB</div><div class="v mono">${fmt(p.pb,2)}</div></div><div><div class="k">换手率</div><div class="v mono">${fmt(p.turnover,2)}%</div></div></div>
     <div class="muted" style="padding:6px 14px">行业：${esc(p.industry)}</div>`;
@@ -431,12 +477,12 @@ async function detail(m,t){
     <div class="header"><button class="btn sm" id="bk">‹ 返回</button><span class="muted">${q.updatedAt}</span></div>
     <div style="padding:0 14px"><div style="font-size:18px;font-weight:700">${esc(q.name)} <span class="muted" style="font-weight:400">${q.code}</span></div>
       <div class="price-xl ${cls(q.changePct)} mono" style="margin:6px 0">${fmt(q.price,isF?4:2)} <span style="font-size:15px;font-weight:600">${pctS(q.changePct)}</span></div></div>
+    
     <div class="grid g3" style="margin:12px">
       <div><div class="k">今开</div><div class="v mono">${fmt(q.open,isF?4:2)}</div></div><div><div class="k">最高</div><div class="v mono">${fmt(q.high,isF?4:2)}</div></div><div><div class="k">最低</div><div class="v mono">${fmt(q.low,isF?4:2)}</div></div>
       <div><div class="k">成交量</div><div class="v mono">${(q.volume/1e4).toFixed(0)}万</div></div><div><div class="k">成交额</div><div class="v mono">${(q.amount/1e8).toFixed(2)}亿</div></div><div><div class="k">昨收</div><div class="v mono">${fmt(q.prevClose,isF?4:2)}</div></div>
     </div>
     
-    <!-- 周期选择与自定义输入 -->
     <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 14px">
       <div class="chips" style="padding:0">
         ${[20,60,120,250,500,1000].map(n=>`<button class="chip ${App.range===n?'on':''}" data-r="${n}">${n===20?'1月':n===60?'3月':n===120?'6月':n===250?'1年':n===500?'2年':'全部'}</button>`).join('')}
@@ -452,6 +498,12 @@ async function detail(m,t){
       <div id="chartTooltip"></div>
     </div>
     
+    <div class="sec">相关资讯 (最新)</div>
+    <div style="padding:0 14px">
+      ${newsHtml}
+      <button class="btn" id="goParse" style="width:100%;margin-top:8px">去解析页粘贴该股新闻链接</button>
+    </div>
+
     <div class="sec">技术指标</div>
     <div class="grid g3" style="margin:0 12px">
       <div><div class="k">MA5/20/60</div><div class="v mono" style="font-size:11px">${m5?fmt(m5):'--'}/${m20?fmt(m20):'--'}/${m60?fmt(m60):'--'}</div></div>
@@ -463,8 +515,8 @@ async function detail(m,t){
     <div style="height:16px"></div>`;
 
   $('#bk').onclick=()=>go('list');
+  $('#goParse').onclick=()=>go('links');
   
-  // 周期切换
   $$('[data-r]').forEach(b=>b.onclick=()=>{
     App.range=+b.dataset.r;
     if(App.range>all.length)App.range=all.length;
@@ -478,7 +530,6 @@ async function detail(m,t){
     }
   };
 
-  // 图表交互逻辑
   const cv = $('#chart');
   const tooltip = $('#chartTooltip');
   let currentIdx = -1;
@@ -488,52 +539,32 @@ async function detail(m,t){
     let clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
     let x = clientX - rect.left;
     x = Math.max(0, Math.min(x, rect.width));
-    
-    // 计算对应的索引
     const idx = Math.floor((x / rect.width) * bs.length);
     if (idx >= 0 && idx < bs.length && idx !== currentIdx) {
       currentIdx = idx;
       drawK(cv, bs, idx);
-      
-      // 更新 Tooltip
       const b = bs[idx];
       const prev = idx > 0 ? bs[idx-1] : b;
       const chg = (b.close - prev.close) / prev.close;
       const cCls = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat';
-      
       tooltip.innerHTML = `
         <div style="font-size:10.5px;color:var(--sub);margin-bottom:4px">${b.date}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:11px">
-          <span>开 <b class="mono">${fmt(b.open,isF?4:2)}</b></span>
-          <span>收 <b class="mono ${cCls}">${fmt(b.close,isF?4:2)}</b></span>
-          <span>高 <b class="mono">${fmt(b.high,isF?4:2)}</b></span>
-          <span>低 <b class="mono">${fmt(b.low,isF?4:2)}</b></span>
-          <span>涨跌 <b class="mono ${cCls}">${pctS(chg)}</b></span>
-          <span>量 <b class="mono">${(b.volume/1e4).toFixed(0)}万</b></span>
-        </div>
-      `;
-      
-      // 位置自适应（防止贴边）
+          <span>开 <b class="mono">${fmt(b.open,isF?4:2)}</b></span><span>收 <b class="mono ${cCls}">${fmt(b.close,isF?4:2)}</b></span>
+          <span>高 <b class="mono">${fmt(b.high,isF?4:2)}</b></span><span>低 <b class="mono">${fmt(b.low,isF?4:2)}</b></span>
+          <span>涨跌 <b class="mono ${cCls}">${pctS(chg)}</b></span><span>量 <b class="mono">${(b.volume/1e4).toFixed(0)}万</b></span>
+        </div>`;
       let left = x + 15;
       if (left + 140 > rect.width) left = x - 155;
       tooltip.style.left = Math.max(4, left) + 'px';
       tooltip.style.opacity = '1';
     }
   }
-
   cv.addEventListener('touchstart', e => { e.preventDefault(); handleMove(e); });
   cv.addEventListener('touchmove', e => { e.preventDefault(); handleMove(e); });
-  cv.addEventListener('touchend', () => {
-    currentIdx = -1;
-    tooltip.style.opacity = '0';
-    drawK(cv, bs);
-  });
+  cv.addEventListener('touchend', () => { currentIdx = -1; tooltip.style.opacity = '0'; drawK(cv, bs); });
   cv.addEventListener('mousemove', handleMove);
-  cv.addEventListener('mouseleave', () => {
-    currentIdx = -1;
-    tooltip.style.opacity = '0';
-    drawK(cv, bs);
-  });
+  cv.addEventListener('mouseleave', () => { currentIdx = -1; tooltip.style.opacity = '0'; drawK(cv, bs); });
 
   drawK($('#chart'), bs);
 }
@@ -681,16 +712,16 @@ async function trades(m,t){
       <div class="mono" style="font-size:26px;font-weight:800;margin:2px 0 8px">${fmt(totalMV,2)}</div>
       <div class="grid g3"><div><div class="k">投入成本</div><div class="v mono">${fmt(totalCost,2)}</div></div><div><div class="k">浮动盈亏</div><div class="v mono ${cls(totalPnl)}">${fmt(totalPnl,2)}</div></div><div><div class="k">盈亏率</div><div class="v mono ${cls(totalPnl)}">${pctS(totalCost>0?totalPnl/totalCost:0)}</div></div></div>
     </div>
-    <div class="sec">持仓明细</div>
+    <div class="sec">持仓明细（点击名称看走势）</div>
     <div class="card" style="padding:0">
       ${posRows.map(r=>`<div class="row" style="align-items:flex-start">
         <button class="star ${r.tracked?'on':''}" data-track="${r.code}|${r.type}" title="跟踪">${r.tracked?'★':'☆'}</button>
-        <div style="flex:1;min-width:0;margin-left:4px">
-          <div style="font-weight:600">${esc(r.name)} <span class="muted" style="font-weight:400">${r.code}</span></div>
+        <div style="flex:1;min-width:0;margin-left:4px" class="link-text" data-go="${r.code}|${r.type}">
+          <div style="font-weight:600;color:var(--text)">${esc(r.name)} <span class="muted" style="font-weight:400">${r.code}</span></div>
           <div class="muted">持有 ${fmt(r.shares,2)} · 成本 ${fmt(r.avg,4)} · 现价 ${fmt(r.price,r.type==='fund'?4:2)}</div>
           <div class="muted">占比 ${(totalMV>0?(r.mv/totalMV*100):0).toFixed(1)}% · 最大回撤 ${pctS(r.mdd)}</div>
         </div>
-        <div style="text-align:right">
+        <div style="text-align:right; flex-shrink:0;">
           <div class="mono" style="font-weight:600">${fmt(r.mv,2)}</div>
           <div class="mono ${cls(r.pnl)}" style="font-size:12px">${fmt(r.pnl,2)} (${pctS(r.pnlPct)})</div>
           <button class="btn sm" data-add="${r.code}|${r.type}" style="margin-top:4px;font-size:11px">加仓</button>
@@ -702,7 +733,7 @@ async function trades(m,t){
     <div class="card">
       <div id="formTitle" style="font-weight:600;margin-bottom:8px">${App.editingId?'编辑记录 #'+App.editingId:'新增交易'}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <input id="tc" placeholder="代码" inputmode="numeric" value="${esc(d.code)}">
+        <input id="tc" placeholder="代码或名称(如 示例白酒)" value="${esc(d.code)}">
         <select id="ts"><option value="buy" ${d.side==='buy'?'selected':''}>买入</option><option value="sell" ${d.side==='sell'?'selected':''}>卖出</option></select>
         <input id="tp" placeholder="价格" inputmode="decimal">
         <input id="tq" placeholder="数量" inputmode="decimal">
@@ -715,16 +746,16 @@ async function trades(m,t){
         <button class="btn" id="batchToggle" style="flex:none">批量录入</button>
       </div>
       <div class="batch-box ${App.batchOpen?'open':''}" id="batchBox">
-        <div class="muted" style="font-size:11px;margin:8px 0 4px">每行一条，格式：<span class="mono">代码 方向 价格 数量 [日期] [备注]</span>，方向填 买/卖 或 buy/sell。</div>
-        <textarea id="batchInput" placeholder="600519 买 15.80 100 2026-12-10 建仓&#10;000001 买 10.20 200&#10;510300 卖 3.850 500 2026-12-09 减仓"></textarea>
+        <div class="muted" style="font-size:11px;margin:8px 0 4px">每行一条，格式：<span class="mono">代码/名称 方向 价格 数量 [日期] [备注]</span>，方向填 买/卖 或 buy/sell。</div>
+        <textarea id="batchInput" placeholder="示例白酒 买 15.80 100&#10;600519 买 15.50 200&#10;110011 卖 3.850 500"></textarea>
         <button class="btn primary" id="batchImport" style="width:100%;margin-top:8px">解析并导入</button>
       </div>
     </div>
 
-    <div class="sec">交易流水</div>
+    <div class="sec">交易流水（点击代码看走势）</div>
     <div class="card" style="padding:0">${ts.length?ts.map(t=>`<div class="row" style="align-items:flex-start">
-      <div style="flex:1;min-width:0">
-        <div style="font-weight:600">${t.code} <span class="${t.side==='buy'?'up':'down'}" style="font-size:12px">${t.side==='buy'?'买入':'卖出'}</span>${t.note?` <span class="muted" style="font-weight:400;font-size:11px">${esc(t.note)}</span>`:''}</div>
+      <div style="flex:1;min-width:0" class="link-text" data-go="${t.code}|${t.type}">
+        <div style="font-weight:600;color:var(--text)">${t.code} <span class="${t.side==='buy'?'up':'down'}" style="font-size:12px">${t.side==='buy'?'买入':'卖出'}</span>${t.note?` <span class="muted" style="font-weight:400;font-size:11px">${esc(t.note)}</span>`:''}</div>
         <div class="muted">${t.date} · ${fmt(t.price,4)} × ${fmt(t.qty,2)}</div>
       </div>
       <div style="display:flex;gap:4px;flex:none">
@@ -746,9 +777,12 @@ async function trades(m,t){
     </div>
     <div style="height:20px"></div>`;
 
-  /* 星标跟踪 */
+  $$('[data-go]').forEach(el=>el.onclick=()=>{
+    const [code,type]=el.dataset.go.split('|');
+    go('detail',{code,type});
+  });
+
   $$('[data-track]').forEach(b=>b.onclick=()=>{const [code,type]=b.dataset.track.split('|');toggleTrack(code,type);render()});
-  /* 加仓快捷 */
   $$('[data-add]').forEach(b=>b.onclick=()=>{
     const [code,type]=b.dataset.add.split('|');
     App.editingId=null;
@@ -757,13 +791,16 @@ async function trades(m,t){
     setTimeout(()=>{const el=$('#tp');if(el)el.focus()},100);
   });
 
-  /* 保存 */
   $('#ta').onclick=()=>{
-    const code=($('#tc').value||'').trim(),side=$('#ts').value;
+    const inputCode=($('#tc').value||'').trim();
+    const code=DataSource.findCode(inputCode);
+    if(!code)return alert('未识别的代码或名称');
+    
+    const side=$('#ts').value;
     const price=parseFloat($('#tp').value),qty=parseFloat($('#tq').value);
     const date=$('#td').value||today(),note=($('#tnote').value||'').trim();
-    if(!/^\d{6}$/.test(code))return alert('6位代码');
     if(!(price>0&&qty>0))return alert('价格/数量');
+    
     if(App.editingId){
       const t=Store.d.trades.find(x=>x.id===App.editingId);
       if(t)Object.assign(t,{code,side,price,qty,date,note});
@@ -777,7 +814,6 @@ async function trades(m,t){
   };
   if($('#cancelEdit'))$('#cancelEdit').onclick=()=>{App.editingId=null;App.formDraft={code:'',side:'buy',date:today()};render()};
 
-  /* 批量录入 */
   $('#batchToggle').onclick=()=>{App.batchOpen=!App.batchOpen;const box=$('#batchBox');if(box)box.classList.toggle('open',App.batchOpen)};
   $('#batchImport').onclick=()=>{
     const raw=($('#batchInput').value||'').trim();if(!raw)return alert('先粘贴内容');
@@ -790,7 +826,6 @@ async function trades(m,t){
     $('#batchInput').value='';render();
   };
 
-  /* 编辑 / 删除 */
   $$('[data-edit]').forEach(b=>b.onclick=()=>{
     const tr=Store.d.trades.find(x=>String(x.id)===b.dataset.edit);if(!tr)return;
     App.editingId=tr.id;App.formDraft={code:tr.code,side:tr.side,date:tr.date};
@@ -808,7 +843,6 @@ async function trades(m,t){
     Store.save();toast('已删除');render();
   });
 
-  /* 数据管理 */
   $('#exportBtn').onclick=()=>{
     const blob=new Blob([JSON.stringify(Store.d,null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`观察本备份_${today()}.json`;a.click();URL.revokeObjectURL(a.href);toast('已导出');
